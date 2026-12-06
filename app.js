@@ -49,6 +49,7 @@ function route() {
   if (view === 'a') return admin(arg);
   if (view === 'tv') return tv(arg);
   if (view === 'p') return player(arg.toUpperCase());
+  if (view === 'login') return login();
   return landing();
 }
 window.addEventListener('hashchange', route);
@@ -62,9 +63,33 @@ function landing() {
       <label>Game code</label>
       <input id="code" placeholder="ABC123" maxlength="6" style="text-transform:uppercase;text-align:center;font-size:26px;letter-spacing:4px">
       <button class="primary" id="go" style="width:100%;margin-top:12px">Join game</button>
-    </div></div>`;
+    </div>
+    ${savedOwner() ? `<button class="ghost" id="mydash">Go to my dashboard</button>` : `<a href="#/login" class="muted small-t">Organiser login</a>`}</div>`;
+  $('#mydash') && ($('#mydash').onclick = () => { location.hash = '#/d/' + savedOwner(); });
   const go = () => { const c = $('#code').value.trim().toUpperCase(); if (c) location.hash = '#/p/' + c; };
   $('#go').onclick = go; $('#code').onkeydown = e => e.key === 'Enter' && go();
+}
+
+// ---------------- organiser login ----------------
+function savedOwner() { try { return localStorage.getItem('quizmo_owner'); } catch { return null; } }
+function login() {
+  if (savedOwner()) { location.hash = '#/d/' + savedOwner(); return; }
+  app.innerHTML = `<div class="wrap center" style="padding-top:8vh"><img class="logo" src="logo.jpg" style="max-width:360px">
+    <form class="card" id="lf" style="max-width:380px;margin:24px auto;text-align:left">
+      <h2 style="margin-top:0">Organiser login</h2>
+      <input type="text" name="username" autocomplete="username" value="quizmo-organiser" style="display:none">
+      <label>Password</label><input type="password" id="pw" autocomplete="current-password" required>
+      <button class="primary" style="width:100%;margin-top:14px">Log in</button><div class="err" id="lerr"></div>
+    </form><a href="#/" class="muted small-t">Joining a game? Enter the code here</a></div>`;
+  $('#pw').focus();
+  $('#lf').onsubmit = async e => {
+    e.preventDefault(); $('#lerr').textContent = '';
+    try {
+      const r = await rpc('qz_owner_login', { p_password: $('#pw').value });
+      if (r.error) { $('#lerr').textContent = r.error; return; }
+      localStorage.setItem('quizmo_owner', r.token); location.hash = '#/d/' + r.token;
+    } catch (err) { $('#lerr').textContent = err.message; }
+  };
 }
 
 // ---------------- dashboard ----------------
@@ -72,7 +97,27 @@ async function dashboard(owner) {
   app.innerHTML = `<div class="wrap"><img class="logo" src="logo.jpg" style="max-width:300px">
     <h2 style="margin-top:10px">Your games</h2>
     <div class="card"><div class="row"><input class="grow" id="newname" placeholder="Friedmans Hanukkah party"><button class="primary" id="create">Create game</button></div><div class="err" id="cerr"></div></div>
-    <div id="list"><p class="muted">Loading…</p></div></div>`;
+    <div id="list"><p class="muted">Loading…</p></div>
+    <div class="card" id="pwcard"></div></div>`;
+  const drawPw = async () => {
+    let info; try { info = await rpc('qz_owner_info', { p_owner: owner }); } catch { $('#pwcard').remove(); return; }
+    try { localStorage.setItem('quizmo_owner', owner); } catch { }
+    $('#pwcard').innerHTML = `<h3 style="margin-top:0">🔐 Your login</h3>
+      <p class="muted small-t">${info.has_password ? 'Password is set. You can log in from any device: go to the Quizmo site and tap "Organiser login".' : 'Set a password so you can always get back in, even without this link.'}</p>
+      <form id="pwf"><input type="text" name="username" autocomplete="username" value="quizmo-organiser" style="display:none">
+        <div class="row"><input class="grow" type="password" id="np" autocomplete="new-password" placeholder="${info.has_password ? 'New password' : 'Choose a password (8+ characters)'}">
+        <input class="grow" type="password" id="np2" autocomplete="new-password" placeholder="Type it again"></div>
+        <div class="row" style="margin-top:10px"><button class="primary small">${info.has_password ? 'Change password' : 'Set password'}</button>
+        <button type="button" class="ghost small" id="logout">Log out on this device</button></div><div class="err" id="perr"></div></form>`;
+    $('#pwf').onsubmit = async e => {
+      e.preventDefault(); const a = $('#np').value, b = $('#np2').value; $('#perr').textContent = '';
+      if (a.length < 8) return $('#perr').textContent = 'Use at least 8 characters.';
+      if (a !== b) return $('#perr').textContent = "The two passwords don't match.";
+      try { await rpc('qz_set_password', { p_owner: owner, p_password: a }); toast('Password saved'); drawPw(); } catch (err) { $('#perr').textContent = err.message; }
+    };
+    $('#logout').onclick = () => { localStorage.removeItem('quizmo_owner'); location.hash = '#/'; };
+  };
+  drawPw();
   const load = async () => {
     let games;
     try { games = await rpc('qz_owner_games', { p_owner: owner }); }
