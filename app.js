@@ -489,9 +489,13 @@ async function tv(screen) {
   try { info = await rpc('qz_screen_code', { p_screen: screen }); } catch (e) { info = null; }
   if (!info) { app.innerHTML = `<div class="wrap"><div class="card err">This big-screen link isn't valid.</div></div>`; return; }
   const code = info.code, joinUrl = link('p/' + code);
-  let lastKey = '', names = [], finale = null, deadline = 0, lastTick = -1, imgCache = {};
+  let lastKey = '', names = [], finale = null, deadline = 0, lastTick = -1, imgCache = {}, limit = 20;
 
-  app.innerHTML = `<div class="tv"><div id="tvb" style="display:contents"></div></div>
+  const sparks = Array.from({ length: 28 }, () => {
+    const c = ['#ff3fbf', '#2ea8ff', '#ffd23f', '#8f5bff', '#2ee07a'][Math.floor(Math.random() * 5)];
+    return `<i style="left:${Math.random() * 100}%;background:${c};color:${c};animation-duration:${8 + Math.random() * 14}s;animation-delay:-${Math.random() * 20}s;transform:scale(${0.5 + Math.random()})"></i>`;
+  }).join('');
+  app.innerHTML = `<div class="tv"><div class="sparks">${sparks}</div><div id="tvb" style="display:contents"></div></div>
     <div class="corner"><button class="small" id="mute">🔊</button><button class="small" id="fs">⛶ Full screen</button></div>
     ${isUnlocked() ? '' : `<div class="overlay" id="start"><div><img src="logo.jpg" style="width:50vw;max-width:700px"><h2 style="font-size:2.4vw">${esc(info.name)}</h2>
       <button class="primary" id="go" style="font-size:2.4vw;padding:1.4vw 3vw;margin-top:2vw">▶ Start the show</button>
@@ -511,6 +515,7 @@ async function tv(screen) {
     const el = $('#timer'); if (!el) return;
     const left = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
     el.textContent = left; el.classList.toggle('low', left <= 5);
+    el.style.setProperty('--p', Math.max(0, Math.min(100, (deadline - performance.now()) / (limit * 10))) + '%');
     if (left !== lastTick && left <= 5 && left > 0) sfx.tick();
     lastTick = left;
   };
@@ -521,14 +526,15 @@ async function tv(screen) {
     const q = s.question;
     const k = [s.phase, s.q_index, s.paused, s.phase === 'final' ? s.finale_step : ''].join('|');
     // lobby: update names without full re-render
+    music({ lobby: 'lobby', question: 'question', reveal: 'reveal', final: 'finale' }[s.phase]);
     if (s.phase === 'lobby') {
-      music(true); finale = null;
+      finale = null;
       if (k !== lastKey) {
         lastKey = k; names = [];
         B().innerHTML = `<div class="lobby">
           <div class="center"><img src="logo.jpg" style="width:38vw"><h2 style="font-size:2.6vw;margin:1vw 0">${esc(s.name)}</h2>
-            <div class="names" id="names"></div><p class="muted" id="cnt" style="font-size:1.8vw"></p></div>
-          <div class="center"><p style="font-size:2.4vw;margin:0 0 1vw">Scan to play!</p><div class="qrbox">${qr()}</div>
+            <div class="names" id="names"></div><p class="muted" style="font-size:1.8vw"><span class="eq"><b></b><b></b><b></b><b></b></span><span id="cnt"></span></p></div>
+          <div class="center"><p class="scan">Scan to play!</p><div class="qrbox">${qr()}</div>
             <p class="muted" style="font-size:1.4vw;margin:1.2vw 0 .2vw">or go to ${esc(BASE.replace(/^https?:\/\//, ''))} and enter</p><div class="code">${code}</div></div></div>`;
       }
       const list = s.player_names || [];
@@ -539,8 +545,8 @@ async function tv(screen) {
       $('#cnt').textContent = list.length ? `${list.length} player${list.length > 1 ? 's' : ''} joined` : 'Waiting for players…';
       return;
     }
-    music(false);
     if (s.phase === 'question') {
+      limit = q.time_limit;
       const target = performance.now() + q.remaining * 1000;
       if (Math.abs(target - deadline) > 400 || s.paused) deadline = target;
       if (k !== lastKey) {
@@ -585,7 +591,7 @@ function renderSlide(s) {
   if (s.type === 'intro') return `<div class="slide"><div class="em">🥁</div><h2>The results are in…</h2><p>Who won? Who are the soulmates? Who's secretly The Wildcard?</p></div>`;
   if (s.type === 'podium') {
     const t = s.top; const order = [t[1], t[0], t[2]];
-    const hs = ['22vh', '32vh', '15vh'], cols = ['#C0C7D6', '#FFD23F', '#E08A3C'], place = [2, 1, 3];
+    const hs = ['18vh', '26vh', '12vh'], cols = ['#C0C7D6', '#FFD23F', '#E08A3C'], place = [2, 1, 3];
     return `<div class="slide"><h2>🏆 The winners</h2><div class="podium">${order.map((p, i) => p ? `<div class="step"><div class="nm">${esc(p.name)}</div><div class="sc">${p.score} pts</div>
       <div class="blk" style="height:${hs[i]};background:${cols[i]};color:#1a1400">${place[i]}</div></div>` : '').join('')}</div></div>`;
   }
