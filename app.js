@@ -261,7 +261,7 @@ async function admin(arg) {
   // ---- question editor
   const editor = q => {
     const st = q ? { ...q, options: q.options.map(o => ({ ...o })), traits: [...(q.traits || [])] }
-      : { kind: 'mc', text: '', options: [{ text: '' }, { text: '' }, { text: '' }, { text: '' }], correct: 0, time_limit: 20, traits: [] };
+      : { kind: 'mc', text: '', options: [{ text: '' }, { text: '' }, { text: '' }, { text: '' }], correct: 0, time_limit: 15, traits: [] };
     let image; // undefined = unchanged, null = removed, string = new
     const render = () => {
       const peopleSel = new Set(st.options.map(o => o.person_id).filter(Boolean));
@@ -363,8 +363,8 @@ async function admin(arg) {
         if (cat === 'people') {
           if (D.people.length < 2) return toast('Add people first');
           const pool = D.people.length > 8 ? [...D.people].sort(() => Math.random() - .5).slice(0, 4) : D.people;
-          payload = { kind: 'people', text: it[0], options: pool.map(p => ({ text: p.name, person_id: p.id })), traits: it[1], time_limit: 20 };
-        } else if (cat === 'mc') payload = { kind: 'mc', text: it[0], options: it[1].map(t => ({ text: t })), correct: it[2], time_limit: 20 };
+          payload = { kind: 'people', text: it[0], options: pool.map(p => ({ text: p.name, person_id: p.id })), traits: it[1], time_limit: 15 };
+        } else if (cat === 'mc') payload = { kind: 'mc', text: it[0], options: it[1].map(t => ({ text: t })), correct: it[2], time_limit: 15 };
         else payload = { kind: 'poll', text: it[0], options: it[1].map(t => ({ text: t })), time_limit: 15 };
         try { b.disabled = true; await rpc('qz_save_question', { p_token: token, p_q: payload }); existing.add(it[0]); await reload(); render(); toast('Added'); }
         catch (e) { toast(e.message); b.disabled = false; }
