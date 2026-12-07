@@ -150,3 +150,5 @@ a { color: var(--blue); }
 
 /* logo is neon on black: screen-blend makes the black disappear on any dark background */
 img[src='logo.jpg'], img[src='icon.png'] { mix-blend-mode: screen; }
+.qthumb { display: block; max-height: 110px; max-width: 100%; border-radius: 10px; margin-top: 8px; border: 2px solid #ffffff22; }
+.qthumb.big { max-height: 260px; }
