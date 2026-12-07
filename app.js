@@ -277,7 +277,8 @@ async function admin(arg) {
         <div id="imgprev"></div>
         ${st.kind === 'people' ? `
           <label>Who are the options? (2 to 8)</label>
-          ${D.people.length ? `<div class="chips">${D.people.map(p => `<button class="chip ${peopleSel.has(p.id) ? 'on' : ''}" data-person="${p.id}">${esc(p.name)}</button>`).join('')}</div>
+          ${D.people.length ? `<div class="chips">${D.people.map(p => `<button class="chip ${peopleSel.has(p.id) ? 'on' : ''}" data-person="${p.id}">${esc(p.name)}</button>`).join('')}
+            ${st.options.map((o, i) => [o, i]).filter(([o]) => !D.people.some(p => p.id === o.person_id)).map(([o, i]) => `<button class="chip on" data-orphan="${i}" title="No longer on the People list">${esc(o.text)} (removed) ✕</button>`).join('')}</div>
             <div class="row" style="margin-top:8px"><button class="small ghost" id="rand4">Pick 4 at random</button><button class="small ghost" id="clearp">Clear</button></div>`
             : '<p class="err">Add family members on the People tab first.</p>'}
           <label>What does this question say about someone? (up to 3)</label>
@@ -309,6 +310,7 @@ async function admin(arg) {
         if (i >= 0) st.options.splice(i, 1); else if (st.options.length < 8) st.options.push({ text: p.name, person_id: p.id }); else toast('8 names maximum');
         render();
       });
+      $$('[data-orphan]').forEach(b => b.onclick = () => { sync(); st.options.splice(+b.dataset.orphan, 1); render(); });
       $('#rand4') && ($('#rand4').onclick = () => { sync(); st.options = [...D.people].sort(() => Math.random() - .5).slice(0, 4).map(p => ({ text: p.name, person_id: p.id })); render(); });
       $('#clearp') && ($('#clearp').onclick = () => { sync(); st.options = []; render(); });
       $$('[data-trait]').forEach(b => b.onclick = () => {
@@ -374,15 +376,20 @@ async function admin(arg) {
   // ---- people
   const drawPeople = () => {
     $('#body').innerHTML = `<div class="card">
-        <p class="muted small-t" style="margin-top:0">Add everyone at the party. Their names become answers for "Who's most likely" questions, and players pick their own name when they join.</p>
+        <p class="muted small-t" style="margin-top:0">Add everyone at the party. To fix a spelling, use Rename: it updates every question. Remove takes the person out of every question too. Their names become answers for "Who's most likely" questions, and players pick their own name when they join.</p>
         <textarea id="names" rows="3" placeholder="Yanky, Moishe, Avrumi, Bubby"></textarea>
         <button class="primary" id="addp" style="margin-top:10px;width:100%">Add names</button></div>
-      <div class="card">${D.people.length ? D.people.map(p => `<div class="row" style="margin:6px 0"><span class="grow">${esc(p.name)}</span><button class="small danger" data-rmp="${p.id}">Remove</button></div>`).join('') : '<p class="muted">No one added yet.</p>'}</div>`;
+      <div class="card">${D.people.length ? D.people.map(p => `<div class="row" style="margin:6px 0"><span class="grow">${esc(p.name)}</span><button class="small ghost" data-renp="${p.id}" data-name="${esc(p.name)}">Rename</button><button class="small danger" data-rmp="${p.id}">Remove</button></div>`).join('') : '<p class="muted">No one added yet.</p>'}</div>`;
     $('#addp').onclick = async () => {
       const names = $('#names').value.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
       if (!names.length) return;
       try { await rpc('qz_add_people', { p_token: token, p_names: names }); await reload(); drawPeople(); } catch (e) { toast(e.message); }
     };
+    $$('[data-renp]').forEach(b => b.onclick = async () => {
+      const n = window.prompt('New name (it updates in every question too)', b.dataset.name);
+      if (!n || n.trim() === b.dataset.name) return;
+      try { await rpc('qz_rename_person', { p_token: token, p_id: b.dataset.renp, p_name: n }); await reload(); drawPeople(); toast('Renamed everywhere'); } catch (e) { toast(e.message); }
+    });
     $$('[data-rmp]').forEach(b => b.onclick = async () => {
       if (!confirmTap(b, 'Sure?')) return;
       try { await rpc('qz_delete_person', { p_token: token, p_id: b.dataset.rmp }); await reload(); drawPeople(); } catch (e) { toast(e.message); }
