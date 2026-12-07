@@ -219,12 +219,17 @@ async function admin(token) {
           <div style="margin:6px 0;font-weight:500">${esc(q.text)}</div>
           <div class="muted small-t">${q.options.map((o, j) => (q.kind === 'mc' && j === q.correct ? '✅ ' : '') + esc(o.text)).join(' · ')}</div>
           ${q.traits?.length ? `<div class="small-t" style="margin-top:4px">${q.traits.map(t => TRAITS[t] ? TRAITS[t].emoji + ' ' + TRAITS[t].title : '').join(' · ')}</div>` : ''}
+          ${q.has_image ? `<div data-thumb="${q.id}"></div>` : ''}
           <div class="row" style="margin-top:8px">
             <button class="small" data-edit>Edit</button>
             <button class="small ghost" data-up ${i === 0 ? 'disabled' : ''}>↑</button>
             <button class="small ghost" data-down ${i === qs.length - 1 ? 'disabled' : ''}>↓</button>
             <button class="small danger" data-delq>Delete</button>
           </div></div></div>`).join('')}`;
+    $$('[data-thumb]').forEach(async el => {
+      const src = await loadImg(el.dataset.thumb);
+      if (src && el.isConnected) el.innerHTML = `<img class="qthumb" src="${src}" alt="Question picture">`;
+    });
     $('#newq').onclick = () => editor(null);
     $('#ideas').onclick = ideas;
     $('#body').onclick = async e => {
@@ -279,7 +284,8 @@ async function admin(token) {
         <div class="err" id="eerr"></div>
         <div class="row" style="margin-top:14px"><button class="primary grow" id="save">Save question</button><button class="ghost" id="cancel">Cancel</button></div>
       </div>`;
-      if (image) $('#imgprev').innerHTML = `<img src="${image}" style="max-width:100%;border-radius:10px;margin-top:8px">`;
+      if (image) $('#imgprev').innerHTML = `<img class="qthumb big" src="${image}">`;
+      else if (image === undefined && q?.has_image) loadImg(q.id).then(src => { if (src && $('#imgprev')) $('#imgprev').innerHTML = `<img class="qthumb big" src="${src}"><div class="muted small-t">Current picture</div>`; });
       const sync = () => { st.text = $('#qtext').value; $$('[data-opt]').forEach(inp => st.options[+inp.dataset.opt].text = inp.value); };
       $$('[data-kind]').forEach(b => b.onclick = () => {
         sync(); const k = b.dataset.kind; if (k === st.kind) return;
@@ -317,7 +323,7 @@ async function admin(token) {
         if (st.kind === 'mc') { const ct = st.options[st.correct]?.text.trim(); correct = opts.findIndex(o => o.text === ct); if (correct < 0) return err.textContent = 'The right answer is empty.'; }
         const payload = { id: q?.id ?? null, kind: st.kind, text: st.text.trim(), options: opts, correct, time_limit: st.time_limit, traits: st.kind === 'people' ? st.traits : [] };
         if (image !== undefined) payload.image = image;
-        try { $('#save').disabled = true; await rpc('qz_save_question', { p_token: token, p_q: payload }); await reload(); drawQuestions(); toast('Saved'); }
+        try { $('#save').disabled = true; await rpc('qz_save_question', { p_token: token, p_q: payload }); if (q?.id) delete imgStore[q.id]; await reload(); drawQuestions(); toast('Saved'); }
         catch (e2) { err.textContent = e2.message; $('#save').disabled = false; }
       };
     };
@@ -432,6 +438,11 @@ async function admin(token) {
 }
 function slideName(s) {
   return { intro: 'Results intro', podium: 'Winners podium', award: s.title, pintro: 'Personalities intro', person: `${s.name}'s personality`, pgrid: 'Everyone\'s personalities', end: 'Grand finale' }[s.type];
+}
+const imgStore = {};
+async function loadImg(id) {
+  if (!(id in imgStore)) imgStore[id] = rpc('qz_image', { p_qid: id }).then(r => r?.image || null).catch(() => null);
+  return imgStore[id];
 }
 function shrinkImage(file) {
   return new Promise((res, rej) => {
