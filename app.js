@@ -42,7 +42,7 @@ const kindLabel = { mc: 'Multiple choice', poll: 'Poll', people: "Who's most lik
 
 // ---------------- router ----------------
 function route() {
-  cleanup.forEach(f => f()); cleanup = []; music(false);
+  cleanup.forEach(f => f()); cleanup = []; music(false); window.scrollTo(0, 0);
   const [, view, arg] = (location.hash.replace(/^#\/?/, '') || '').match(/^([a-z]*)\/?(.*)$/) || [];
   document.body.style.overflow = '';
   if (view === 'd') return dashboard(arg);
@@ -94,7 +94,8 @@ function login() {
 
 // ---------------- dashboard ----------------
 async function dashboard(owner) {
-  app.innerHTML = `<div class="wrap"><img class="logo" src="logo.jpg" style="max-width:300px">
+  app.innerHTML = `<div class="wrap"><div class="nav"><a class="navbtn" href="#/">← Home</a><span></span></div>
+    <img class="logo" src="logo.jpg" style="max-width:300px">
     <h2 style="margin-top:10px">Your games</h2>
     <div class="card"><div class="row"><input class="grow" id="newname" placeholder="Friedmans Hanukkah party"><button class="primary" id="create">Create game</button></div><div class="err" id="cerr"></div></div>
     <div id="list"><p class="muted">Loading…</p></div>
@@ -180,14 +181,20 @@ async function dashboard(owner) {
 }
 
 // ---------------- admin ----------------
-async function admin(token) {
-  let D, tab = 'questions', live = null, finale = null, finaleFor = null;
+async function admin(arg) {
+  const [token, sub = 'questions', subId] = arg.split('/');
+  const go = path => { location.hash = `#/a/${token}/${path}`; };
+  const inQuestionsSub = ['new', 'edit', 'ideas'].includes(sub);
+  let D, tab = ['questions', 'people', 'run'].includes(sub) ? sub : 'questions', live = null, finale = null, finaleFor = null;
   app.innerHTML = `<div class="wrap"><p class="muted">Loading…</p></div>`;
   const reload = async () => { D = await rpc('qz_admin_load', { p_token: token }); };
   try { await reload(); } catch (e) { app.innerHTML = `<div class="wrap"><div class="card err">${esc(e.message)}</div></div>`; return; }
 
   const shell = () => {
+    const owner = savedOwner();
+    const back = inQuestionsSub ? ['← Questions', `#/a/${token}/questions`] : owner ? ['← My games', `#/d/${owner}`] : null;
     app.innerHTML = `<div class="wrap">
+      <div class="nav">${back ? `<a class="navbtn" href="${back[1]}">${back[0]}</a>` : '<span></span>'}<a href="#/" class="navlogo" title="Quizmo home"><img src="logo.jpg" alt="Quizmo"></a></div>
       <div class="row"><img src="icon.png" style="width:46px;border-radius:10px"><div class="grow"><h2 style="margin:0">${esc(D.game.name)}</h2>
         <div class="muted small-t">Admin: ${esc(D.admin)} · Code <b style="color:var(--yellow)">${D.game.code}</b></div></div></div>
       <div class="row" style="margin-top:10px"><button class="small" id="tvlink">Copy big-screen link</button><button class="small ghost" id="tvopen">Open big screen</button></div>
@@ -195,13 +202,16 @@ async function admin(token) {
       <div id="body"></div></div>`;
     $('#tvlink').onclick = () => copy(link('tv/' + D.game.screen_token));
     $('#tvopen').onclick = () => window.open(link('tv/' + D.game.screen_token), '_blank');
-    $$('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; draw(); });
+    $$('[data-tab]').forEach(b => b.onclick = () => go(b.dataset.tab));
     draw();
   };
   const draw = () => {
     $$('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
     cleanup.forEach(f => f()); cleanup = [];
-    if (tab === 'questions') drawQuestions();
+    if (sub === 'new') editor(null);
+    else if (sub === 'edit') { const q = D.questions.find(x => x.id === subId); q ? editor(q) : go('questions'); }
+    else if (sub === 'ideas') ideas();
+    else if (tab === 'questions') drawQuestions();
     else if (tab === 'people') drawPeople();
     else drawRun();
   };
@@ -230,13 +240,13 @@ async function admin(token) {
       const src = await loadImg(el.dataset.thumb);
       if (src && el.isConnected) el.innerHTML = `<img class="qthumb" src="${src}" alt="Question picture">`;
     });
-    $('#newq').onclick = () => editor(null);
-    $('#ideas').onclick = ideas;
+    $('#newq').onclick = () => go('new');
+    $('#ideas').onclick = () => go('ideas');
     $('#body').onclick = async e => {
       const b = e.target.closest('button'); const card = b?.closest('[data-q]'); if (!card) return;
       const id = card.dataset.q; const idx = D.questions.findIndex(q => q.id === id);
       try {
-        if ('edit' in b.dataset) return editor(D.questions[idx]);
+        if ('edit' in b.dataset) return go('edit/' + id);
         if ('delq' in b.dataset) { if (!confirmTap(b, 'Delete?')) return; await rpc('qz_delete_question', { p_token: token, p_id: id }); }
         if ('up' in b.dataset || 'down' in b.dataset) {
           const ids = D.questions.map(q => q.id); const j = idx + ('up' in b.dataset ? -1 : 1);
@@ -312,7 +322,7 @@ async function admin(token) {
       $$('[data-time]').forEach(b => b.onclick = () => { sync(); st.time_limit = +b.dataset.time; render(); });
       $('#rmimg') && ($('#rmimg').onclick = () => { sync(); image = null; q && (q.has_image = false); render(); });
       $('#qimg').onchange = async e => { sync(); const f = e.target.files[0]; if (!f) return; image = await shrinkImage(f); render(); };
-      $('#cancel').onclick = () => drawQuestions();
+      $('#cancel').onclick = () => go('questions');
       $('#save').onclick = async () => {
         sync(); const err = $('#eerr');
         const opts = st.options.map(o => ({ ...o, text: o.text.trim() })).filter(o => o.text);
@@ -323,7 +333,7 @@ async function admin(token) {
         if (st.kind === 'mc') { const ct = st.options[st.correct]?.text.trim(); correct = opts.findIndex(o => o.text === ct); if (correct < 0) return err.textContent = 'The right answer is empty.'; }
         const payload = { id: q?.id ?? null, kind: st.kind, text: st.text.trim(), options: opts, correct, time_limit: st.time_limit, traits: st.kind === 'people' ? st.traits : [] };
         if (image !== undefined) payload.image = image;
-        try { $('#save').disabled = true; await rpc('qz_save_question', { p_token: token, p_q: payload }); if (q?.id) delete imgStore[q.id]; await reload(); drawQuestions(); toast('Saved'); }
+        try { $('#save').disabled = true; await rpc('qz_save_question', { p_token: token, p_q: payload }); if (q?.id) delete imgStore[q.id]; toast('Saved'); go('questions'); }
         catch (e2) { err.textContent = e2.message; $('#save').disabled = false; }
       };
     };
@@ -344,7 +354,7 @@ async function admin(token) {
         ${list.map((it, i) => `<div class="card row"><div class="grow"><div>${esc(it[0])}</div>
           <div class="muted small-t">${cat === 'people' ? it[1].map(t => TRAITS[t].emoji + ' ' + TRAITS[t].title).join(' · ') : it[1].join(' · ')}</div></div>
           ${existing.has(it[0]) ? '<span class="pill">Added ✓</span>' : `<button class="small primary" data-add="${i}">Add</button>`}</div>`).join('')}`;
-      $('#back').onclick = drawQuestions;
+      $('#back').onclick = () => go('questions');
       $$('[data-cat]').forEach(b => b.onclick = () => { cat = b.dataset.cat; render(); });
       $$('[data-add]').forEach(b => b.onclick = async () => {
         const it = IDEAS[cat][+b.dataset.add]; let payload;
@@ -514,7 +524,7 @@ async function player(code) {
   });
 
   async function joinScreen() {
-    app.innerHTML = `<div class="wrap center"><img class="logo" src="logo.jpg" style="max-width:300px"><div id="jb"><p class="muted">Loading…</p></div></div>`;
+    app.innerHTML = `<div class="wrap center"><div class="nav"><a class="navbtn" href="#/">← Home</a><span></span></div><img class="logo" src="logo.jpg" style="max-width:300px"><div id="jb"><p class="muted">Loading…</p></div></div>`;
     let info;
     try { info = await rpc('qz_lobby_info', { p_code: code }); }
     catch (e) { $('#jb').innerHTML = `<div class="card err">${esc(e.message)}</div><a href="#/">Try another code</a>`; return; }
