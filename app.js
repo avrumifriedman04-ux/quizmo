@@ -401,6 +401,10 @@ async function admin(arg) {
     $('#body').innerHTML = `<div class="card center" id="status"><p class="muted">Loading…</p></div>
       <div class="row"><button class="primary grow" id="next" style="padding:20px;font-size:20px">…</button></div>
       <div class="row" style="margin-top:8px"><button class="grow" id="pause">Pause</button><button class="grow ghost" id="skip">Skip question</button><button class="ghost" id="back">← Slide</button></div>
+      <div class="card"><h3 style="margin-top:0">Jump to a question</h3>
+        <p class="muted small-t" style="margin:4px 0 10px">Play any question right now. After it, Next carries on from there.</p>
+        <select id="jump"></select>
+        <button class="pink" id="jumpgo" style="width:100%;margin-top:10px">▶ Play this question now</button></div>
       <div class="card"><div class="row"><h3 class="grow">Players (<span id="pc">0</span>)</h3></div><div id="plist" class="small-t"></div></div>
       <div class="card"><h3>Start again</h3><p class="muted small-t">Clear answers but keep players, or clear everything.</p>
         <div class="row"><button class="small" id="reset">Restart game</button><button class="small danger" id="resetall">Restart and remove players</button></div></div>`;
@@ -413,6 +417,20 @@ async function admin(arg) {
     $('#skip').onclick = e => act('skip', e.target);
     $('#back').onclick = e => act('back', e.target);
     $('#reset').onclick = e => confirmTap(e.target) && act('reset');
+    let jumpKey = '', jumpCur = null;
+    const fillJump = () => {
+      const cur = live && ['question', 'reveal'].includes(live.phase) ? live.q_index : -1;
+      const key = D.questions.map(q => q.id).join() + '|' + cur;
+      if (key === jumpKey) return; jumpKey = key;
+      const keep = key.split('|')[1] === String(jumpCur) ? $('#jump').value : null; jumpCur = cur;
+      $('#jump').innerHTML = D.questions.map((q, i) => `<option value="${i + 1}">${i === cur ? '▶ ' : ''}${i + 1}. ${esc(q.text.length > 70 ? q.text.slice(0, 68) + '…' : q.text)}</option>`).join('');
+      $('#jump').value = keep && +keep <= D.questions.length ? keep : String(Math.min(cur + 2, D.questions.length) || 1);
+    };
+    $('#jumpgo').onclick = async e => {
+      const n = +$('#jump').value; if (!n) return;
+      try { e.target.disabled = true; await rpc('qz_goto', { p_token: token, p_number: n }); toast(`Playing question ${n}`); jumpKey = ''; await tick(); }
+      catch (err) { toast(err.message); } finally { e.target.disabled = false; }
+    };
     $('#resetall').onclick = e => confirmTap(e.target) && act('reset_all');
     $('#plist').onclick = async e => {
       const b = e.target.closest('[data-kick]'); if (!b || !confirmTap(b, 'Remove?')) return;
@@ -447,6 +465,7 @@ async function admin(arg) {
       $('#pause').style.display = $('#skip').style.display = s.phase === 'question' || s.phase === 'reveal' ? '' : 'none';
       $('#back').style.display = s.phase === 'final' ? '' : 'none';
       $('#pc').textContent = D.players.length;
+      fillJump();
       $('#plist').innerHTML = D.players.map(p => `<span class="chip" style="display:inline-flex;gap:6px;margin:3px">${esc(p.name)} <a href="javascript:void 0" data-kick="${p.id}" style="color:var(--red);text-decoration:none">✕</a></span>`).join('') || '<span class="muted">No one yet. Put the big screen up so people can scan the QR code.</span>';
     };
     every(1000, tick);
