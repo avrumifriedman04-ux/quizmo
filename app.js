@@ -398,7 +398,11 @@ async function admin(arg) {
 
   // ---- run
   const drawRun = () => {
-    $('#body').innerHTML = `<div class="card center" id="status"><p class="muted">Loading…</p></div>
+    $('#body').innerHTML = `<div class="card">
+        <div class="row"><div class="grow"><b>📱 Phone-only mode</b><div class="muted small-t">No big screen? Every phone shows the timer, pictures, vote results and the full finale.</div></div>
+          <button class="small" id="pmode">…</button></div>
+        <div class="row" style="margin-top:10px"><button class="small" id="sharejoin">Send join link</button><button class="small ghost" id="copyjoin">Copy join link</button></div></div>
+      <div class="card center" id="status"><p class="muted">Loading…</p></div>
       <div class="row"><button class="primary grow" id="next" style="padding:20px;font-size:20px">…</button></div>
       <div class="row" style="margin-top:8px"><button class="grow" id="pause">Pause</button><button class="grow ghost" id="skip">Skip question</button><button class="ghost" id="back">← Slide</button></div>
       <div class="card"><h3 style="margin-top:0">Jump to a question</h3>
@@ -417,6 +421,13 @@ async function admin(arg) {
     $('#skip').onclick = e => act('skip', e.target);
     $('#back').onclick = e => act('back', e.target);
     $('#reset').onclick = e => confirmTap(e.target) && act('reset');
+    const joinUrl = link('p/' + D.game.code);
+    $('#sharejoin').onclick = () => share(`Join our Quizmo game "${D.game.name}"! Tap the link, pick your name and play:`, joinUrl);
+    $('#copyjoin').onclick = () => copy(joinUrl);
+    $('#pmode').onclick = async e => {
+      try { e.target.disabled = true; await rpc('qz_set_phone_mode', { p_token: token, p_on: !live?.phone_mode }); await tick(); toast(live?.phone_mode ? 'Phone-only mode on' : 'Phone-only mode off'); }
+      catch (err) { toast(err.message); } finally { e.target.disabled = false; }
+    };
     let jumpKey = '', jumpCur = null;
     const fillJump = () => {
       const cur = live && ['question', 'reveal'].includes(live.phase) ? live.q_index : -1;
@@ -461,6 +472,8 @@ async function admin(arg) {
       }
       st.innerHTML = info;
       $('#next').textContent = label;
+      $('#pmode').textContent = s.phone_mode ? '✓ On' : 'Off';
+      $('#pmode').className = 'small ' + (s.phone_mode ? 'primary' : '');
       $('#pause').textContent = s.paused ? '▶ Resume' : '⏸ Pause';
       $('#pause').style.display = $('#skip').style.display = s.phase === 'question' || s.phase === 'reveal' ? '' : 'none';
       $('#back').style.display = s.phase === 'final' ? '' : 'none';
@@ -500,9 +513,27 @@ async function player(code) {
   let me = null; try { me = JSON.parse(localStorage.getItem(key)); } catch { }
   if (!me) return joinScreen();
 
-  let lastKey = '', results = null, myPerson = null;
+  let lastKey = '', results = null, deadline = 0, limit = 20;
+  const imgs = {};
   app.innerHTML = `<div class="play"><div class="top"><span id="nm">${esc(me.name)}</span><span id="sc"></span></div><div class="big" id="pb"><p class="muted">Connecting…</p></div></div>`;
   const pb = () => $('#pb');
+  const tl = setInterval(() => {
+    const el = $('#ptimer'); if (!el) return;
+    const ms = deadline - performance.now(), left = Math.max(0, Math.ceil(ms / 1000));
+    el.querySelector('b').textContent = left;
+    el.querySelector('i').style.width = Math.max(0, Math.min(100, ms / (limit * 10))) + '%';
+    el.classList.toggle('low', left <= 5);
+  }, 200);
+  onCleanup(() => clearInterval(tl));
+  const nameChips = list => (list || []).map(n => `<span>${esc(n)}</span>`).join('');
+  const myCard = (R, s) => {
+    const mp = R.people.find(p => p.name.toLowerCase() === me.name.toLowerCase());
+    const awards = R.slides.filter(x => x.type === 'award' && x.names.includes(me.name));
+    return `<h2>You finished #${s.me.rank}</h2><p class="muted" style="margin-top:-6px">${s.me.score} points</p>
+      ${mp ? `<div class="pcard"><div class="emoji-xl">${mp.emoji}</div><div class="muted">Your personality</div><h2 style="color:var(--yellow)">${esc(mp.title)}</h2><p>${esc(mp.line)}</p>
+        ${mp.also.length ? `<p class="muted small-t">Also: ${mp.also.map(esc).join(', ')}</p>` : ''}${mp.best ? `<p class="small-t">${esc(mp.best)}</p>` : ''}</div>` : ''}
+      ${awards.map(a => `<div class="card"><b>${a.emoji} ${esc(a.title)}</b><div class="muted small-t">${esc(a.line)}</div></div>`).join('')}`;
+  };
   every(1000, async () => {
     let s;
     try { s = await rpc('qz_state', { p_code: code, p_player: me.token }); }
@@ -510,16 +541,34 @@ async function player(code) {
     if (!s.me) { localStorage.removeItem(key); return route(); }
     if (s.phase !== 'final') results = null;
     $('#sc').textContent = s.me.score != null ? `${s.me.score} pts · #${s.me.rank}` : '';
-    const q = s.question;
-    const k = [s.phase, s.q_index, q?.my ? 1 : 0, s.paused, s.phase === 'final' ? s.finale_step : 0].join('|');
+    const q = s.question, P = !!s.phone_mode;
+    if (P && s.phase === 'question' && q) {
+      limit = q.time_limit;
+      const target = performance.now() + q.remaining * 1000;
+      if (Math.abs(target - deadline) > 400 || s.paused) deadline = target;
+    }
+    // live bits that change without a full redraw
+    if ($('#pans') && q) $('#pans').textContent = `${q.answered} / ${s.players} answered`;
+    if ($('#pnames') && s.player_names) { $('#pnames').innerHTML = nameChips(s.player_names); $('#pcount').textContent = s.player_names.length; }
+    const k = [s.phase, s.q_index, q?.my ? 1 : 0, s.paused, s.phase === 'final' ? s.finale_step : 0, P].join('|');
     if (k === lastKey) return; lastKey = k;
+    const timer = P ? `<div class="ptimer" id="ptimer"><i></i><b>${q ? Math.ceil(q.remaining) : ''}</b></div>` : '';
+    const answered = P && q ? `<p class="muted small-t" id="pans" style="margin:0">${q.answered} / ${s.players} answered</p>` : '';
     if (s.phase === 'lobby') {
-      pb().innerHTML = `<div class="emoji-xl">🎉</div><h2>You're in, ${esc(me.name)}!</h2><p class="muted">Look at the big screen. The game starts soon.</p>`;
+      pb().innerHTML = P
+        ? `<div class="emoji-xl">🎉</div><h2>You're in, ${esc(me.name)}!</h2><p class="muted">The host will start the game soon.</p>
+           <div class="card"><div class="muted small-t" style="margin-bottom:8px"><b id="pcount">${(s.player_names || []).length}</b> players in</div><div class="names ph" id="pnames">${nameChips(s.player_names)}</div></div>`
+        : `<div class="emoji-xl">🎉</div><h2>You're in, ${esc(me.name)}!</h2><p class="muted">Look at the big screen. The game starts soon.</p>`;
     } else if (s.phase === 'question') {
       if (s.paused) { pb().innerHTML = `<div class="emoji-xl">⏸</div><h2>Paused</h2>`; return; }
-      if (q.my) { pb().innerHTML = `<div class="emoji-xl">🔒</div><h2>Locked in!</h2><p class="muted">Waiting for everyone else…</p>`; return; }
-      pb().innerHTML = `<p class="muted small-t" style="margin:0">Question ${s.q_index + 1} of ${s.total}</p><h3 style="margin:0 0 6px">${esc(q.text)}</h3>
-        <div class="tiles ${q.options.length > 4 || q.kind === 'people' ? 'one' : ''}">${q.options.map((o, i) => `<button data-ans="${i}" style="padding:0;background:none">${tile(i, o)}</button>`).join('')}</div>`;
+      if (q.my) { pb().innerHTML = `${timer}<div class="emoji-xl">🔒</div><h2>Locked in!</h2><p class="muted">Waiting for everyone else…</p>${answered}`; return; }
+      let img = '';
+      if (P && q.has_image) {
+        if (!(q.id in imgs)) { try { imgs[q.id] = (await rpc('qz_image', { p_qid: q.id })).image; } catch { imgs[q.id] = null; } }
+        if (imgs[q.id]) img = `<img class="pqimg" src="${imgs[q.id]}" alt="">`;
+      }
+      pb().innerHTML = `${timer}<p class="muted small-t" style="margin:0">Question ${s.q_index + 1} of ${s.total}</p>${img}<h3 style="margin:0 0 6px;${P ? 'font-size:22px' : ''}">${esc(q.text)}</h3>
+        <div class="tiles ${q.options.length > 4 || q.kind === 'people' ? 'one' : ''}">${q.options.map((o, i) => `<button data-ans="${i}" style="padding:0;background:none">${tile(i, o)}</button>`).join('')}</div>${answered}`;
       $$('[data-ans]').forEach(b => b.onclick = async () => {
         $$('[data-ans]').forEach(x => x.disabled = true); b.style.outline = '3px solid #fff';
         if (navigator.vibrate) navigator.vibrate(30);
@@ -532,19 +581,28 @@ async function player(code) {
       if (my == null) { em = '⏰'; msg = 'You didn\'t answer that one'; }
       else if (q.kind === 'mc') { const ok = my === q.correct; em = ok ? '✅' : '❌'; msg = ok ? 'Correct! +1000' : `Not this time. It was "${q.options[q.correct]}"`; }
       else { const mx = Math.max(...q.counts); const ok = q.counts[my] === mx; em = ok ? '🐑' : '🤘'; msg = ok ? 'You picked with the crowd! +1000' : 'You went against the crowd'; }
-      pb().innerHTML = `<div class="emoji-xl">${em}</div><h2>${esc(msg)}</h2><p class="muted">You're #${s.me.rank} with ${s.me.score} points</p>`;
+      if (P) {
+        const mx = Math.max(1, ...q.counts), top = Math.max(...q.counts);
+        const good = i => q.kind === 'mc' ? i === q.correct : q.counts[i] === top && top > 0;
+        pb().innerHTML = `<p class="muted small-t" style="margin:0">Question ${s.q_index + 1} of ${s.total}</p><h3 style="margin:0">${esc(q.text)}</h3>
+          <div class="pbars">${q.options.map((o, i) => `<div class="r ${good(i) ? 'good' : 'dim'}">
+            <div class="lbl"><span class="sym" style="background:${TILES[i % 8].bg};color:${TILES[i % 8].fg}">${TILES[i % 8].sym}</span>${good(i) ? (q.kind === 'mc' ? '✓ ' : '👑 ') : ''}${esc(o)}${my === i ? ' <span class="pill">you</span>' : ''}</div>
+            <div class="track"><i style="width:0;background:${TILES[i % 8].bg}" data-w="${Math.round(q.counts[i] / mx * 100)}"></i><b>${q.counts[i]}</b></div></div>`).join('')}</div>
+          <div class="card" style="margin:4px 0 0;text-align:center"><b>${em} ${esc(msg)}</b><div class="muted small-t">You're #${s.me.rank} with ${s.me.score} points</div></div>`;
+        requestAnimationFrame(() => setTimeout(() => $$('.pbars i').forEach(x => x.style.width = x.dataset.w + '%'), 50));
+      } else {
+        pb().innerHTML = `<div class="emoji-xl">${em}</div><h2>${esc(msg)}</h2><p class="muted">You're #${s.me.rank} with ${s.me.score} points</p>`;
+      }
     } else if (s.phase === 'final') {
       if (!results) { try { results = buildFinale(await rpc('qz_results', { p_code: code })); } catch { lastKey = ''; return; } }
-      const last = results.slides.length - 1;
+      const last = results.slides.length - 1, i = Math.min(s.finale_step, last);
+      if (P) {
+        pb().innerHTML = `<div class="phslide">${renderSlide(results.slides[i])}</div>${i === last ? `<div style="margin-top:14px">${myCard(results, s)}</div>` : '<p class="muted small-t">The host moves to the next reveal</p>'}`;
+        playSlide(results.slides[i]);
+        return;
+      }
       if (s.finale_step < last) { pb().innerHTML = `<div class="emoji-xl">🍿</div><h2>Watch the big screen!</h2><p class="muted">You finished #${s.me.rank} with ${s.me.score} points</p>`; return; }
-      const R = results;
-      const pid = R.people.find(p => p.name.toLowerCase() === me.name.toLowerCase())?.id;
-      myPerson = R.people.find(p => p.id === pid);
-      const awards = R.slides.filter(x => x.type === 'award' && x.names.includes(me.name));
-      pb().innerHTML = `<h2>You finished #${s.me.rank}</h2><p class="muted" style="margin-top:-6px">${s.me.score} points</p>
-        ${myPerson ? `<div class="pcard"><div class="emoji-xl">${myPerson.emoji}</div><div class="muted">Your personality</div><h2 style="color:var(--yellow)">${esc(myPerson.title)}</h2><p>${esc(myPerson.line)}</p>
-          ${myPerson.also.length ? `<p class="muted small-t">Also: ${myPerson.also.map(esc).join(', ')}</p>` : ''}${myPerson.best ? `<p class="small-t">${esc(myPerson.best)}</p>` : ''}</div>` : ''}
-        ${awards.map(a => `<div class="card"><b>${a.emoji} ${esc(a.title)}</b><div class="muted small-t">${esc(a.line)}</div></div>`).join('')}`;
+      pb().innerHTML = myCard(results, s);
       if (window.confetti) confetti({ particleCount: 120, spread: 80, origin: { y: .6 } });
     }
   });

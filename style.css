@@ -159,3 +159,33 @@ img[src='logo.jpg'], img[src='icon.png'] { mix-blend-mode: screen; }
 .navbtn { color: var(--text); text-decoration: none; font-weight: 600; font-size: 15px; padding: 8px 14px; border-radius: 99px; background: #ffffff10; border: 1px solid #ffffff22; }
 .navbtn:active { transform: scale(.97); }
 .navlogo img { height: 34px; display: block; }
+
+/* phone-only mode */
+.ptimer { position: relative; height: 34px; border-radius: 99px; background: #ffffff14; overflow: hidden; display: flex; align-items: center; justify-content: center; border: 1px solid #ffffff1f; flex: none; }
+.ptimer i { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #ffd23f, #ff7a3f); transition: width .2s linear; }
+.ptimer b { position: relative; font-family: var(--hfont); font-size: 20px; color: #1a1200; text-shadow: 0 0 6px #fff8; }
+.ptimer.low i { background: var(--red); }
+.pqimg { max-width: 100%; max-height: 32vh; object-fit: contain; border-radius: 14px; border: 2px solid #fff; align-self: center; }
+.names.ph span { font-size: 14px; padding: 6px 12px; box-shadow: 0 3px 0 #5a1f86; }
+.pbars { display: flex; flex-direction: column; gap: 10px; text-align: left; }
+.pbars .lbl { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; margin-bottom: 4px; }
+.pbars .sym { width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; font-size: 13px; flex: none; }
+.pbars .track { position: relative; height: 26px; border-radius: 8px; background: #ffffff10; overflow: hidden; }
+.pbars .track i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 8px; transition: width .9s cubic-bezier(.2,1.2,.3,1); }
+.pbars .track b { position: relative; padding-left: 10px; line-height: 26px; font-family: var(--hfont); }
+.pbars .r.dim { opacity: .5; }
+.pbars .r.good .track { box-shadow: 0 0 14px #ffd23f66; }
+.phslide .slide .em { font-size: 64px; }
+.phslide .slide h2 { font-size: 30px; }
+.phslide .slide .who { font-size: 28px; }
+.phslide .slide p, .phslide .slide p[style] { font-size: 16px !important; max-width: 100%; margin: 10px auto; }
+.phslide .slide img { width: 70% !important; }
+.phslide .podium { gap: 8px; margin-top: 16px; }
+.phslide .podium .step { width: 31%; }
+.phslide .podium .blk { font-size: 28px; border-radius: 12px 12px 0 0; }
+.phslide .podium .nm { font-size: 16px; }
+.phslide .podium .sc { font-size: 12px; }
+.phslide .pgrid { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.phslide .pgrid > div { font-size: 14px; padding: 10px; border-radius: 12px; }
+.play .big > * { flex-shrink: 0; }
+.play .big { justify-content: safe center; }
