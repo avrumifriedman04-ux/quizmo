@@ -276,16 +276,16 @@ async function admin(arg) {
         <div class="row"><input type="file" accept="image/*" id="qimg" class="grow">${(q?.has_image && image !== null) || image ? '<button class="small danger" id="rmimg">Remove picture</button>' : ''}</div>
         <div id="imgprev"></div>
         ${st.kind === 'people' ? `
-          <label>Who are the options? (2 to 8)</label>
+          <label>Who are the options? (players pick one)</label>
           ${D.people.length ? `<div class="chips">${D.people.map(p => `<button class="chip ${peopleSel.has(p.id) ? 'on' : ''}" data-person="${p.id}">${esc(p.name)}</button>`).join('')}
             ${st.options.map((o, i) => [o, i]).filter(([o]) => !D.people.some(p => p.id === o.person_id)).map(([o, i]) => `<button class="chip on" data-orphan="${i}" title="No longer on the People list">${esc(o.text)} (removed) ✕</button>`).join('')}</div>
-            <div class="row" style="margin-top:8px"><button class="small ghost" id="rand4">Pick 4 at random</button><button class="small ghost" id="clearp">Clear</button></div>`
+            <div class="row" style="margin-top:8px"><button class="small primary" id="allp">Everyone (${D.people.length})</button><button class="small ghost" id="rand4">Pick 4 at random</button><button class="small ghost" id="clearp">Clear</button></div>`
             : '<p class="err">Add family members on the People tab first.</p>'}
           <label>What does this question say about someone? (up to 3)</label>
           <div class="chips">${Object.entries(TRAITS).map(([k, t]) => `<button class="chip ${st.traits.includes(k) ? 'on' : ''}" data-trait="${k}">${t.emoji} ${t.title}</button>`).join('')}</div>`
         : `<label>Answers ${st.kind === 'mc' ? '(tap the circle for the right one)' : ''}</label>
           ${st.options.map((o, i) => `<div class="row" style="margin:6px 0">
-            <span class="sym" style="width:32px;height:32px;border-radius:8px;display:grid;place-items:center;background:${TILES[i].bg};color:${TILES[i].fg}">${TILES[i].sym}</span>
+            <span class="sym" style="width:32px;height:32px;border-radius:8px;display:grid;place-items:center;background:${TILES[i % 8].bg};color:${TILES[i % 8].fg}">${TILES[i % 8].sym}</span>
             <input class="grow" data-opt="${i}" value="${esc(o.text)}" maxlength="60" placeholder="Answer ${i + 1}">
             ${st.kind === 'mc' ? `<button class="small ${st.correct === i ? 'primary' : 'ghost'}" data-correct="${i}">${st.correct === i ? '✓ Right' : '○'}</button>` : ''}
             ${st.options.length > 2 ? `<button class="small danger" data-rmopt="${i}">✕</button>` : ''}</div>`).join('')}
@@ -300,17 +300,18 @@ async function admin(arg) {
       const sync = () => { st.text = $('#qtext').value; $$('[data-opt]').forEach(inp => st.options[+inp.dataset.opt].text = inp.value); };
       $$('[data-kind]').forEach(b => b.onclick = () => {
         sync(); const k = b.dataset.kind; if (k === st.kind) return;
-        if (k === 'people') st.options = [];
+        if (k === 'people') st.options = D.people.slice(0, 40).map(p => ({ text: p.name, person_id: p.id }));
         else if (st.kind === 'people') st.options = [{ text: '' }, { text: '' }, { text: '' }, { text: '' }];
         st.kind = k; render();
       });
       $$('[data-person]').forEach(b => b.onclick = () => {
         sync(); const p = D.people.find(x => x.id === b.dataset.person);
         const i = st.options.findIndex(o => o.person_id === p.id);
-        if (i >= 0) st.options.splice(i, 1); else if (st.options.length < 8) st.options.push({ text: p.name, person_id: p.id }); else toast('8 names maximum');
+        if (i >= 0) st.options.splice(i, 1); else if (st.options.length < 40) st.options.push({ text: p.name, person_id: p.id }); else toast('40 names maximum');
         render();
       });
       $$('[data-orphan]').forEach(b => b.onclick = () => { sync(); st.options.splice(+b.dataset.orphan, 1); render(); });
+      $('#allp') && ($('#allp').onclick = () => { sync(); st.options = D.people.slice(0, 40).map(p => ({ text: p.name, person_id: p.id })); render(); });
       $('#rand4') && ($('#rand4').onclick = () => { sync(); st.options = [...D.people].sort(() => Math.random() - .5).slice(0, 4).map(p => ({ text: p.name, person_id: p.id })); render(); });
       $('#clearp') && ($('#clearp').onclick = () => { sync(); st.options = []; render(); });
       $$('[data-trait]').forEach(b => b.onclick = () => {
@@ -352,7 +353,7 @@ async function admin(arg) {
       $('#body').innerHTML = `<div class="row"><button class="ghost small" id="back">← Back to questions</button></div>
         <div class="tabs">${[['people', "Who's most likely"], ['mc', 'Hanukkah trivia'], ['poll', 'Polls']].map(([k, l]) => `<button data-cat="${k}" class="${cat === k ? 'on' : ''}">${l}</button>`).join('')}</div>
         ${cat === 'people' && D.people.length < 2 ? '<div class="card err">Add family members on the People tab first. These questions use their names as answers.</div>' : ''}
-        ${cat === 'people' && D.people.length > 8 ? '<p class="muted small-t">You have more than 8 people, so each question gets 4 at random. You can change them with Edit.</p>' : ''}
+        ${cat === 'people' ? '<p class="muted small-t">Each question lists everyone on the People tab. You can narrow it down with Edit.</p>' : ''}
         ${list.map((it, i) => `<div class="card row"><div class="grow"><div>${esc(it[0])}</div>
           <div class="muted small-t">${cat === 'people' ? it[1].map(t => TRAITS[t].emoji + ' ' + TRAITS[t].title).join(' · ') : it[1].join(' · ')}</div></div>
           ${existing.has(it[0]) ? '<span class="pill">Added ✓</span>' : `<button class="small primary" data-add="${i}">Add</button>`}</div>`).join('')}`;
@@ -362,7 +363,7 @@ async function admin(arg) {
         const it = IDEAS[cat][+b.dataset.add]; let payload;
         if (cat === 'people') {
           if (D.people.length < 2) return toast('Add people first');
-          const pool = D.people.length > 8 ? [...D.people].sort(() => Math.random() - .5).slice(0, 4) : D.people;
+          const pool = D.people.slice(0, 40);
           payload = { kind: 'people', text: it[0], options: pool.map(p => ({ text: p.name, person_id: p.id })), traits: it[1], time_limit: 15 };
         } else if (cat === 'mc') payload = { kind: 'mc', text: it[0], options: it[1].map(t => ({ text: t })), correct: it[2], time_limit: 15 };
         else payload = { kind: 'poll', text: it[0], options: it[1].map(t => ({ text: t })), time_limit: 15 };
@@ -568,7 +569,7 @@ async function player(code) {
         if (imgs[q.id]) img = `<img class="pqimg" src="${imgs[q.id]}" alt="">`;
       }
       pb().innerHTML = `${timer}<p class="muted small-t" style="margin:0">Question ${s.q_index + 1} of ${s.total}</p>${img}<h3 style="margin:0 0 6px;${P ? 'font-size:22px' : ''}">${esc(q.text)}</h3>
-        <div class="tiles ${q.options.length > 4 || q.kind === 'people' ? 'one' : ''}">${q.options.map((o, i) => `<button data-ans="${i}" style="padding:0;background:none">${tile(i, o)}</button>`).join('')}</div>${answered}`;
+        <div class="tiles ${q.options.length > 8 ? 'many' : q.options.length > 4 || q.kind === 'people' ? 'one' : ''}">${q.options.map((o, i) => `<button data-ans="${i}" style="padding:0;background:none">${tile(i, o)}</button>`).join('')}</div>${answered}`;
       $$('[data-ans]').forEach(b => b.onclick = async () => {
         $$('[data-ans]').forEach(x => x.disabled = true); b.style.outline = '3px solid #fff';
         if (navigator.vibrate) navigator.vibrate(30);
@@ -585,7 +586,7 @@ async function player(code) {
         const mx = Math.max(1, ...q.counts), top = Math.max(...q.counts);
         const good = i => q.kind === 'mc' ? i === q.correct : q.counts[i] === top && top > 0;
         pb().innerHTML = `<p class="muted small-t" style="margin:0">Question ${s.q_index + 1} of ${s.total}</p><h3 style="margin:0">${esc(q.text)}</h3>
-          <div class="pbars">${q.options.map((o, i) => `<div class="r ${good(i) ? 'good' : 'dim'}">
+          <div class="pbars ${q.options.length > 6 ? 'compact' : ''}">${q.options.map((o, i) => i).sort((a, b) => q.options.length > 6 ? q.counts[b] - q.counts[a] || a - b : a - b).filter(i => q.options.length <= 6 || q.counts[i] > 0 || i === my).map(i => [q.options[i], i]).map(([o, i]) => `<div class="r ${good(i) ? 'good' : 'dim'}">
             <div class="lbl"><span class="sym" style="background:${TILES[i % 8].bg};color:${TILES[i % 8].fg}">${TILES[i % 8].sym}</span>${good(i) ? (q.kind === 'mc' ? '✓ ' : '👑 ') : ''}${esc(o)}${my === i ? ' <span class="pill">you</span>' : ''}</div>
             <div class="track"><i style="width:0;background:${TILES[i % 8].bg}" data-w="${Math.round(q.counts[i] / mx * 100)}"></i><b>${q.counts[i]}</b></div></div>`).join('')}</div>
           <div class="card" style="margin:4px 0 0;text-align:center"><b>${em} ${esc(msg)}</b><div class="muted small-t">You're #${s.me.rank} with ${s.me.score} points</div></div>`;
@@ -708,7 +709,7 @@ async function tv(screen) {
           <div class="main">${s.paused ? '<div class="paused">⏸ Paused</div>' : ''}
             <div style="display:flex;justify-content:center;margin-bottom:1vw"><div class="timer" id="timer">${Math.ceil(q.remaining)}</div></div>
             <h1>${esc(q.text)}</h1>${imgCache[q.id] ? `<img class="qimg" src="${imgCache[q.id]}">` : ''}
-            <div class="tiles">${q.options.map((o, i) => tile(i, o)).join('')}</div></div>`;
+            <div class="tiles ${q.options.length > 8 ? 'many' : ''}">${q.options.map((o, i) => tile(i, o)).join('')}</div></div>`;
       }
       const a = $('#ans'); if (a) { const was = +(a.dataset.n || 0); a.textContent = `${q.answered} / ${s.players} answered`; if (q.answered > was) sfx.answer(); a.dataset.n = q.answered; }
       return;
@@ -721,10 +722,15 @@ async function tv(screen) {
       const good = i => q.kind === 'mc' ? i === q.correct : q.counts[i] === top && top > 0;
       B().innerHTML = `<div class="bar"><span>Question ${s.q_index + 1} of ${s.total}</span><img src="logo.jpg" style="height:4vw"><span>${total} answered</span></div>
         <div class="main reveal"><h1 style="margin-bottom:1vw">${esc(q.text)}</h1>
-          <div class="bars">${q.counts.map((c, i) => `<div class="b"><div class="n">${c}</div><div class="fill" data-h="${Math.round(c / mx * 100)}" style="height:0;background:${TILES[i].bg};${good(i) ? 'box-shadow:0 0 2vw ' + TILES[i].bg : 'opacity:.45'}"></div></div>`).join('')}</div>
-          <div class="tiles" style="margin-top:2vw">${q.options.map((o, i) => tile(i, (good(i) ? (q.kind === 'mc' ? '✓ ' : '👑 ') : '') + o, good(i) ? '' : 'dim')).join('')}</div>
+          ${q.options.length > 6 ? (() => {
+            const order = q.options.map((o, i) => i).sort((a, b) => q.counts[b] - q.counts[a] || a - b);
+            const shown = order.filter((i, n) => n < 8 && (q.counts[i] > 0 || n < 3));
+            return `<div class="hbars">${shown.map(i => `<div class="hr ${good(i) ? 'good' : ''}"><span class="nm">${good(i) ? '👑 ' : ''}${esc(q.options[i])}</span>
+              <span class="tr"><i class="fill" data-h="${Math.round(q.counts[i] / mx * 100)}" style="width:0;background:${TILES[i % 8].bg}"></i></span><b>${q.counts[i]}</b></div>`).join('')}</div>`;
+          })() : `<div class="bars">${q.counts.map((c, i) => `<div class="b"><div class="n">${c}</div><div class="fill" data-h="${Math.round(c / mx * 100)}" style="height:0;background:${TILES[i % 8].bg};${good(i) ? 'box-shadow:0 0 2vw ' + TILES[i % 8].bg : 'opacity:.45'}"></div></div>`).join('')}</div>
+          <div class="tiles" style="margin-top:2vw">${q.options.map((o, i) => tile(i, (good(i) ? (q.kind === 'mc' ? '✓ ' : '👑 ') : '') + o, good(i) ? '' : 'dim')).join('')}</div>`}
           ${q.kind !== 'mc' && top > 0 ? `<p class="center muted" style="font-size:1.8vw">Everyone who picked the most popular answer gets 1000 points</p>` : ''}</div>`;
-      requestAnimationFrame(() => setTimeout(() => $$('.fill').forEach(f => f.style.height = f.dataset.h + '%'), 50));
+      requestAnimationFrame(() => setTimeout(() => $$('.fill').forEach(f => { if (f.closest('.hbars')) f.style.width = f.dataset.h + '%'; else f.style.height = f.dataset.h + '%'; }), 50));
       return;
     }
     if (s.phase === 'final') {
